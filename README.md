@@ -1,4 +1,8 @@
-# Image inspection · ELA and VGG16
+![Image Lab — Image inspection](./cover.svg)
+
+**[Image viewer](app.py) · [Model training](train_full.py) · [Interpret results](#read-the-comparison)**
+
+---
 
 Compare an uploaded image with a map of JPEG recompression differences. A VGG16-based classifier scores the processed image against two training labels.
 
