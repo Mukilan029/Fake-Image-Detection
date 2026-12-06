@@ -1,3 +1,6 @@
+from pathlib import Path
+import os
+from io import BytesIO
 import streamlit as st
 import numpy as np
 from PIL import Image, ImageChops, ImageEnhance
@@ -7,14 +10,21 @@ from tensorflow.keras.layers import Dense, Dropout, GlobalAveragePooling2D
 from tensorflow.keras.applications import VGG16
 
 # --- PAGE CONFIGURATION ---
-st.set_page_config(page_title="Fake Image Detector", page_icon="🕵️", layout="wide")
+st.set_page_config(page_title="Image inspection", layout="wide")
+st.markdown("""<style>
+.block-container{max-width:1060px;padding-top:4rem}
+h1{font-family:Georgia,serif;letter-spacing:-.04em}
+[data-testid="stFileUploaderDropzone"]{border:1px dashed #809991;border-radius:6px;padding:1.4rem}
+[data-testid="stImage"] img{border-radius:4px}
+</style>""", unsafe_allow_html=True)
+st.caption("IMAGE LAB    /    JPEG COMPRESSION")
+st.title("Inspect an image")
+st.write("Compare an original with its recompression map. Bright areas show where pixels changed most.")
 
-st.title("🕵️ Fake Image Detector")
-st.markdown("Upload an image to test if it's Real or Fake!")
 
 # --- ELA FUNCTION ---
 def convert_to_ela_image(path, quality):
-    temp_filename = 'temp_file_name.jpg'
+    temp_filename = BytesIO()
     image = Image.open(path).convert('RGB')
     image.save(temp_filename, 'JPEG', quality=quality)
     resaved_image = Image.open(temp_filename)
@@ -51,13 +61,13 @@ def load_my_model():
     ])
 
     # 3. Load the weights from your fine-tuned file
-    model_path = r"D:\FakeImageDetection\models\fake_image_detector_finetuned.h5"
+    model_path = os.getenv("IMAGE_MODEL_PATH", str(Path(__file__).parent / "models" / "fake_image_detector_finetuned.h5"))
     
     try:
         # We load weights (compile=False makes it safer/faster)
         model.load_weights(model_path)
     except OSError:
-        st.error("❌ Model file not found! Did you finish training?")
+        st.error("Cannot load the model. Check IMAGE_MODEL_PATH and the weights file.")
         return None
     except Exception as e:
         # Fallback: Try loading the full model if weights fail
@@ -74,9 +84,9 @@ def load_my_model():
 model = load_my_model()
 
 if model:
-    st.success("✅ Model System Online")
+    st.caption("VGG16 loaded   /   JPEG quality 90")
     
-    uploaded_file = st.file_uploader("Choose an image...", type=["jpg", "jpeg", "png"])
+    uploaded_file = st.file_uploader("Upload a JPEG or PNG", type=["jpg", "jpeg", "png"])
 
     if uploaded_file is not None:
         col1, col2 = st.columns(2)
@@ -84,15 +94,15 @@ if model:
         # Original Image
         image = Image.open(uploaded_file).convert('RGB')
         with col1:
-            st.image(image, caption='Original', use_column_width=True)
+            st.image(image, caption='Original image', use_column_width=True)
         
         # ELA Process
-        temp_path = "temp_upload.jpg"
-        image.save(temp_path)
+        temp_path = BytesIO()
+        image.save(temp_path, format="JPEG")
         ela_image = convert_to_ela_image(temp_path, 90)
         
         with col2:
-            st.image(ela_image, caption='ELA Analysis', use_column_width=True)
+            st.image(ela_image, caption='Recompression differences', use_column_width=True)
             
         # Prediction
         if ela_image:
@@ -110,9 +120,9 @@ if model:
             
             st.divider()
             
-            # Logic to display result
-            if real_prob > fake_prob:
-                st.success(f"✅ REAL IMAGE DETECTED (Confidence: {real_prob:.1f}%)")
-            else:
-                st.error(f"🚨 FAKE / TAMPERED IMAGE (Confidence: {fake_prob:.1f}%)")
-                st.warning("⚠️ Note: The AI detected high error levels (noise) inconsistent with the rest of the image.")
+            st.subheader("Model scores")
+            left, right = st.columns(2)
+            left.metric("Unaltered", f"{real_prob:.1f}%")
+            right.metric("Manipulated", f"{fake_prob:.1f}%")
+            st.progress(float(np.clip(fake_prob / 100, 0, 1)), text="Manipulation score")
+            st.info("Compression and resizing can affect these scores. Check the original source before drawing conclusions.")
