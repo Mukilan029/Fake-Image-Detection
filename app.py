@@ -40,10 +40,12 @@ def convert_to_ela_image(path, quality):
     ela_image = ImageEnhance.Brightness(ela_image).enhance(scale)
     return ela_image
 
-# --- LOAD MODEL (Matches your Training Code EXACTLY) ---
+# Load weights only when available.
 @st.cache_resource
 def load_my_model():
-    # 1. Rebuild the VGG16 Base
+    model_path = os.getenv("IMAGE_MODEL_PATH", str(Path(__file__).parent / "models" / "fake_image_detector_finetuned.h5"))
+    if not Path(model_path).is_file():
+        return None
     base_model = VGG16(
         weights=None, 
         include_top=False, 
@@ -60,22 +62,19 @@ def load_my_model():
         Dense(2, activation="softmax")
     ])
 
-    # 3. Load the weights from your fine-tuned file
-    model_path = os.getenv("IMAGE_MODEL_PATH", str(Path(__file__).parent / "models" / "fake_image_detector_finetuned.h5"))
-    
     try:
         # We load weights (compile=False makes it safer/faster)
         model.load_weights(model_path)
     except OSError:
         st.error("Cannot load the model. Check IMAGE_MODEL_PATH and the weights file.")
         return None
-    except Exception as e:
+    except Exception:
         # Fallback: Try loading the full model if weights fail
         try:
              from tensorflow.keras.models import load_model
              model = load_model(model_path, compile=False)
-        except Exception as e2:
-             st.error(f"❌ Critical Error: {e2}")
+        except Exception:
+             st.warning("The weights don’t match this classifier. You can still compare images.")
              return None
 
     return model
@@ -86,43 +85,50 @@ model = load_my_model()
 if model:
     st.caption("VGG16 loaded   /   JPEG quality 90")
     
-    uploaded_file = st.file_uploader("Upload a JPEG or PNG", type=["jpg", "jpeg", "png"])
+else:
+    st.caption("Comparison only · Add compatible weights and restart the app to see model scores.")
 
-    if uploaded_file is not None:
-        col1, col2 = st.columns(2)
-        
-        # Original Image
+uploaded_file = st.file_uploader("Upload a JPEG or PNG", type=["jpg", "jpeg", "png"])
+
+if uploaded_file is not None:
+    col1, col2 = st.columns(2)
+    
+    # Original Image
+    try:
         image = Image.open(uploaded_file).convert('RGB')
-        with col1:
-            st.image(image, caption='Original image', use_column_width=True)
+    except (OSError, ValueError):
+        st.error("This file could not be opened. Choose another JPEG or PNG.")
+        st.stop()
+    with col1:
+        st.image(image, caption='Original image', use_column_width=True)
+    
+    # ELA Process
+    temp_path = BytesIO()
+    image.save(temp_path, format="JPEG")
+    ela_image = convert_to_ela_image(temp_path, 90)
+    
+    with col2:
+        st.image(ela_image, caption='Recompression differences', use_column_width=True)
         
-        # ELA Process
-        temp_path = BytesIO()
-        image.save(temp_path, format="JPEG")
-        ela_image = convert_to_ela_image(temp_path, 90)
+    # Prediction
+    if model is not None and ela_image is not None:
+        # Resize to 224x224 (Standard for VGG16)
+        ela_image = ela_image.resize((224, 224))
+        img_array = np.array(ela_image).flatten() / 255.0
+        img_array = img_array.reshape(-1, 224, 224, 3)
         
-        with col2:
-            st.image(ela_image, caption='Recompression differences', use_column_width=True)
-            
-        # Prediction
-        if ela_image:
-            # Resize to 224x224 (Standard for VGG16)
-            ela_image = ela_image.resize((224, 224))
-            img_array = np.array(ela_image).flatten() / 255.0
-            img_array = img_array.reshape(-1, 224, 224, 3)
-            
-            prediction = model.predict(img_array)
-            
-            # Note: In flow_from_directory, classes are usually sorted alphabetically.
-            # fake = 0, real = 1
-            fake_prob = prediction[0][0] * 100
-            real_prob = prediction[0][1] * 100
-            
-            st.divider()
-            
-            st.subheader("Model scores")
-            left, right = st.columns(2)
-            left.metric("Unaltered", f"{real_prob:.1f}%")
-            right.metric("Manipulated", f"{fake_prob:.1f}%")
-            st.progress(float(np.clip(fake_prob / 100, 0, 1)), text="Manipulation score")
-            st.info("Compression and resizing can affect these scores. Check the original source before drawing conclusions.")
+        prediction = model.predict(img_array)
+        
+        # Note: In flow_from_directory, classes are usually sorted alphabetically.
+        # fake = 0, real = 1
+        fake_prob = prediction[0][0] * 100
+        real_prob = prediction[0][1] * 100
+        
+        st.divider()
+        
+        st.subheader("Model scores")
+        left, right = st.columns(2)
+        left.metric("Unaltered", f"{real_prob:.1f}%")
+        right.metric("Manipulated", f"{fake_prob:.1f}%")
+        st.progress(float(np.clip(fake_prob / 100, 0, 1)), text="Manipulation score")
+        st.info("Compression and resizing can affect these scores. Check the original source before drawing conclusions.")
