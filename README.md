@@ -2,16 +2,20 @@
 
 Save the same photo twice at different JPEG quality settings and compare the maps. Even a photo that has never been retouched can light up around text, hair or the edges of buildings.
 
-> **Model required.** The trained weights are missing from this repository. The app needs a compatible `fake_image_detector_finetuned.h5` file to classify images.
+> **The comparison works without a trained model.** To see classification scores, supply a compatible `fake_image_detector_finetuned.h5` file. The weights are not included.
 
 ## Start the viewer
 
-Place the weights under `models/` at the project root or set `IMAGE_MODEL_PATH` to their location. From a Python virtual environment, run
+For the comparison alone, run these commands in a virtual environment.
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install "streamlit>=1.50" Pillow
 python -m streamlit run app.py
 ```
+
+For classification, install the full environment with `python -m pip install -r requirements.txt`. Put the weights in `models/` or set `IMAGE_MODEL_PATH` to the file location.
+
+Run `python -m unittest test_comparison` to check image loading and recompression with small synthetic images.
 
 ## Why the two images look different
 
